@@ -1174,6 +1174,8 @@ SALES_PAGE = """<!DOCTYPE html>
     .summary-invoice-input { width:100%; min-width:120px; border:1px solid #b9c6d8; border-radius:6px; padding:7px 8px; text-align:right; background:#fff; }
     .summary-invoice-number { text-align:left; }
     .summary-invoice-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .summary-invoice-detail .summary-invoice-actions { flex-wrap:nowrap; }
+    .summary-invoice-detail .summary-invoice-actions.is-editing { flex-wrap:wrap; }
     .summary-invoice-edit { display:flex; align-items:center; gap:4px; flex:1 1 150px; }
     .summary-invoice-edit input { width:105px; min-width:80px; border:1px solid #e0b51a; border-radius:5px; padding:5px 6px; text-align:right; background:#fff8b8; font:inherit; }
     .summary-invoice-edit .confirm-action, .summary-invoice-actions .delete-btn { padding:5px 8px; font-size:11px; }
@@ -1853,13 +1855,14 @@ SALES_PAGE = """<!DOCTYPE html>
       form.querySelector('input[name="override_reason"]').value = reason.trim();
       return true;
     }
-    function unlockMatchedInvoice(button) {
-      if (!confirm("매칭 완료된 발주서입니다. 금액을 수정하면 매칭 상태가 변경됩니다. 정말 수정하시겠습니까?")) return;
+    function unlockInvoiceEdit(button, requireConfirmation) {
+      if (requireConfirmation && !confirm("매칭 완료된 발주서입니다. 금액을 수정하면 매칭 상태가 변경됩니다. 정말 수정하시겠습니까?")) return;
       var row = button.closest(".summary-invoice-actions");
       var form = row?.querySelector(".matched-invoice-edit");
       if (!form) return;
       row.querySelector(".matched-invoice-display")?.classList.add("not-shown");
       button.classList.add("not-shown");
+      row.classList.add("is-editing");
       form.classList.add("is-open");
       form.querySelector('input[name="invoice_amount"]')?.focus();
     }
@@ -4318,10 +4321,9 @@ def render_confirmation_cells(day: str, sales_amount: int) -> tuple[str, int, bo
     matched = confirmed and remaining == 0
     invoice_lines = "".join(
         f'<div class="summary-invoice-actions">'
-        + (f'<span class="matched-invoice-display">{html.escape(str(item.get("number", "")))} · {parse_int(item.get("amount", 0)):,}원</span>'
-           f'<button class="matched-invoice-unlock" type="button" onclick="unlockMatchedInvoice(this)" title="금액 수정" aria-label="금액 수정">✎</button>'
-           if matched else f'<span>{html.escape(str(item.get("number", "")))} ·</span>')
-        + f'<form class="summary-invoice-edit{" matched-invoice-edit" if matched else ""}" method="post" action="/sales/confirm">'
+        f'<span class="matched-invoice-display">{html.escape(str(item.get("number", "")))} · {parse_int(item.get("amount", 0)):,}원</span>'
+        f'<button class="matched-invoice-unlock" type="button" onclick="unlockInvoiceEdit(this, {str(matched).lower()})" title="금액 수정" aria-label="금액 수정">✎</button>'
+        f'<form class="summary-invoice-edit matched-invoice-edit" method="post" action="/sales/confirm">'
         f'<input type="hidden" name="day" value="{html.escape(day, quote=True)}"><input type="hidden" name="sales_amount" value="{sales_amount}">'
         f'<input type="hidden" name="invoice_id" value="{html.escape(str(item.get("id", "")), quote=True)}">'
         + ('<input type="hidden" name="confirm_matched_edit" value="1">' if matched else '')
