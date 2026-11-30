@@ -1880,7 +1880,21 @@ SALES_PAGE = """<!DOCTYPE html>
           headers: {"X-Requested-With": "XMLHttpRequest"},
           body: new FormData(form)
         });
+        var contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().includes("application/json")) {
+          if (response.status === 401 || response.redirected || response.url.includes("/login")) {
+            alert("로그인 시간이 만료되었습니다. 다시 로그인한 뒤 저장해 주세요.");
+            window.location.href = "/login";
+            return false;
+          }
+          throw new Error("서버 응답을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.");
+        }
         var result = await response.json();
+        if (response.status === 401 || result.auth_required) {
+          alert(result.message || "로그인 시간이 만료되었습니다. 다시 로그인한 뒤 저장해 주세요.");
+          window.location.href = result.location || "/login";
+          return false;
+        }
         if (!response.ok || !result.ok) throw new Error(result.message || "저장하지 못했습니다.");
         if (!result.changed) {
           alert("서버에 전달된 변경 내용이 없습니다. 수정한 수량 또는 메모를 다시 확인해주세요.");
@@ -5711,7 +5725,18 @@ class BonnieHandler(BaseHTTPRequestHandler):
     def require_user(self) -> dict[str, object] | None:
         user = self.current_user()
         if user is None:
-            self.send_redirect("/login")
+            if self.headers.get("X-Requested-With", "").lower() == "xmlhttprequest":
+                self.send_json(
+                    {
+                        "ok": False,
+                        "auth_required": True,
+                        "message": "로그인 시간이 만료되었습니다. 다시 로그인한 뒤 저장해 주세요.",
+                        "location": "/login",
+                    },
+                    status=401,
+                )
+            else:
+                self.send_redirect("/login")
             return None
         return user
 
@@ -5720,7 +5745,10 @@ class BonnieHandler(BaseHTTPRequestHandler):
         if user is None:
             return None
         if not AUTH.has_permission(user, permission):
-            self.send_html(login_page("접근 권한이 없습니다."), status=403)
+            if self.headers.get("X-Requested-With", "").lower() == "xmlhttprequest":
+                self.send_json({"ok": False, "message": "접근 권한이 없습니다."}, status=403)
+            else:
+                self.send_html(login_page("접근 권한이 없습니다."), status=403)
             return None
         return user
 
