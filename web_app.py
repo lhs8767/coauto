@@ -1845,7 +1845,7 @@ SALES_PAGE = """<!DOCTYPE html>
         var qtyChanged = qty && Number(qty.value || "0") !== Number(row.dataset.savedQty || row.dataset.originalQty || "0");
         var memoChanged = memo && memo.value.trim() !== String(row.dataset.savedMemo || "");
         var priceChanged = price && Number(String(price.value || "0").replace(/[^0-9.-]/g, "")) !== Number(row.dataset.unitPrice || "0");
-        if ((qtyChanged || memoChanged || priceChanged) && row.dataset.confirmed === "true") changedConfirmedMonths.add(row.dataset.month);
+        if ((qtyChanged || priceChanged) && row.dataset.confirmed === "true") changedConfirmedMonths.add(row.dataset.month);
       });
       if (!changedConfirmedMonths.size) return true;
       var warning = "계산서 발행 확인이 완료된 건입니다. 수정하면 확인 당시의 내용과 달라질 수 있습니다. 그래도 수정하시겠습니까?";
@@ -5274,6 +5274,7 @@ def save_sales_detail_form(form: cgi.FieldStorage, username: str) -> int:
     confirmation_data = load_sales_confirmations()
     confirmation_days = confirmation_data.setdefault("days", {})
     audit_by_day: dict[str, list[dict[str, object]]] = defaultdict(list)
+    audit_reason_by_day: dict[str, str] = {}
     for row in row_values:
         if row < 2 or row > ws.max_row:
             continue
@@ -5354,11 +5355,16 @@ def save_sales_detail_form(form: cgi.FieldStorage, username: str) -> int:
                 str(change.get("field", "")).endswith(" 수량") and parse_int(change.get("after"), -1) == 0
                 for change in row_changes
             )
-            if not override_reason and zero_qty_cancel:
-                override_reason = "취소 상품 수량 0 처리"
-            elif not override_reason:
+            memo_only = all(str(change.get("field", "")).endswith(" 메모") for change in row_changes)
+            row_reason = override_reason
+            if not row_reason and memo_only:
+                row_reason = "메모 수정"
+            elif not row_reason and zero_qty_cancel:
+                row_reason = "취소 상품 수량 0 처리"
+            elif not row_reason:
                 raise ValueError("계산서 발행 확인 완료 건을 수정하려면 수정 사유가 필요합니다.")
             audit_by_day[day].extend(row_changes)
+            audit_reason_by_day.setdefault(day, row_reason)
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for day, changes in audit_by_day.items():
         record = confirmation_days.setdefault(day, {})
@@ -5368,7 +5374,7 @@ def save_sales_detail_form(form: cgi.FieldStorage, username: str) -> int:
             "at": now,
             "user": username,
             "action": "확인 완료 후 수정",
-            "reason": override_reason,
+            "reason": audit_reason_by_day.get(day, override_reason),
             "changes": changes,
         })
     backup_paths: list[tuple[str, Path]] = []
