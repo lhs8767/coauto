@@ -5303,20 +5303,34 @@ def save_sales_detail_form(form: cgi.FieldStorage, username: str) -> int:
         adjusted_value = "" if new_qty == original_qty else new_qty
         old_adjusted_value = ws.cell(row, 10).value
         old_adjusted = "" if old_adjusted_value is None else str(old_adjusted_value).strip()
-        old_memo = str(ws.cell(row, 11).value or "").strip()
+        workbook_memo = str(ws.cell(row, 11).value or "").strip()
         day = str(ws.cell(row, 1).value or "")
         sku = str(ws.cell(row, 4).value or "").strip()
         po_no = str(ws.cell(row, 12).value or "").strip() or str(ws.cell(row, 9).value or "").strip()
         adjustment_key = sales_price_edit_key(day, po_no, sku)
         previous_adjustment = saved_adjustments.get(adjustment_key, {})
+        # 화면은 영구 보관용 adjustments 값을 우선 표시한다. 저장 판정도 같은 값을
+        # 기준으로 해야 메모만 바꿀 때 과거 수량 변경을 다시 변경으로 오인하지 않는다.
+        workbook_qty = parse_int(old_adjusted, original_qty) if old_adjusted else original_qty
+        current_qty = (
+            parse_int(previous_adjustment.get("qty"), workbook_qty)
+            if isinstance(previous_adjustment, dict)
+            else workbook_qty
+        )
+        current_adjusted_value = "" if current_qty == original_qty else current_qty
+        current_memo = (
+            str(previous_adjustment.get("memo") or "").strip()
+            if isinstance(previous_adjustment, dict) and "memo" in previous_adjustment
+            else workbook_memo
+        )
         row_changes = []
-        if str(adjusted_value) != old_adjusted:
-            row_changes.append({"field": f"{ws.cell(row, 4).value} 수량", "before": parse_int(old_adjusted, original_qty), "after": new_qty})
+        if str(adjusted_value) != str(current_adjusted_value):
+            row_changes.append({"field": f"{ws.cell(row, 4).value} 수량", "before": current_qty, "after": new_qty})
             ws.cell(row, 10).value = adjusted_value
             changed += 1
             ledger_changed = True
-        if new_memo != old_memo:
-            row_changes.append({"field": f"{ws.cell(row, 4).value} 메모", "before": old_memo, "after": new_memo})
+        if new_memo != current_memo:
+            row_changes.append({"field": f"{ws.cell(row, 4).value} 메모", "before": current_memo, "after": new_memo})
             ws.cell(row, 11).value = new_memo
             changed += 1
             ledger_changed = True
